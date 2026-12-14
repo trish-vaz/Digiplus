@@ -52,6 +52,7 @@ def analyze_chunk(args):
         rows = db.execute('SELECT slot,bytes,prb,avail,rrc FROM readings WHERE cell=? ORDER BY slot', (cell,)).fetchall()
         previous = None
         traffic = 0
+        day_traffic = [0, 0]
         prb_sum = 0.0
         prb_n = 0
         downs = []
@@ -61,6 +62,7 @@ def analyze_chunk(args):
             delta = 0 if previous is None else counter-previous if counter >= previous else counter
             previous = counter
             traffic += delta
+            day_traffic[0 if s < 288 else 1] += delta
             traffic_by_slot[s] = delta
             if prb is not None:
                 prb_sum += prb * (100 if vendors[cell] == 'CHARLIE' else 1)
@@ -78,7 +80,7 @@ def analyze_chunk(args):
                     if b-a+1 >= 2: incidents.append([a,b+1])
                     a = b = s
             if b-a+1 >= 2: incidents.append([a,b+1])
-        out.append(dict(cell=cell, traffic=traffic, prb_sum=prb_sum, prb_n=prb_n, incidents=incidents, series=series))
+        out.append(dict(cell=cell, traffic=traffic, day_traffic=day_traffic, prb_sum=prb_sum, prb_n=prb_n, incidents=incidents, series=series))
     db.close()
     return out
 
@@ -141,6 +143,7 @@ def run(workers):
     sleeping.sort(key=lambda x:-x['prior_gb'])
     results = {'A1':clean,'A2':round(sum(c['traffic'] for c in analyzed)/1e9,2),'A3':sum(not x['planned'] for x in merged),
                'A4':round(sum(c['prb_sum'] for c in analyzed)/sum(c['prb_n'] for c in analyzed),2),
+               'day_traffic_gb':[sum(c['day_traffic'][i] for c in analyzed)/1e9 for i in (0,1)],
                'A5':[x['cell'] for x in sleeping], 'sleeping':sleeping,
                'raw_rows':raw,'duplicates':raw-clean,'ingest_seconds':round(seconds,3),'analysis_seconds':round(analyze_seconds,3),
                'rows_per_second':round(raw/(seconds+analyze_seconds)),'workers':workers,'incidents':merged,'cells':analyzed}

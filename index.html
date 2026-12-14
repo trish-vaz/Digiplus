@@ -18,7 +18,7 @@
 const S=Date.UTC(2026,11,7), $=s=>document.querySelector(s), date=s=>new Date(S+s*300000).toISOString().slice(5,16).replace('T',' '), fmt=n=>n.toLocaleString('en-US',{maximumFractionDigits:2});
 fetch('/api/results').then(r=>r.json()).then(d=>{
  const cells=new Map(d.cells.map(c=>[c.cell,c])), suspects=new Map(d.sleeping.map(x=>[x.cell,x]));
- const day=[0,0]; for(const c of d.cells)for(const v of c.series)day[v[0]<288?0:1]+=v[2];
+ const day=d.day_traffic_gb;
  $('#stats').innerHTML=`<div class="stat red"><strong>${d.A3}</strong><span>unplanned outage events</span></div><div class="stat amber"><strong>${d.A5.length}</strong><span>cells silently carrying no traffic</span></div><div class="stat"><strong>${fmt(d.A2)} GB</strong><span>traffic carried in 48 hours</span></div><div class="stat"><strong>${fmt(d.A1)}</strong><span>unique five-minute readings</span></div>`;
  $('#suspects').innerHTML=d.sleeping.map(x=>`<div class="row"><div><div class="row-title"><button data-cell="${x.cell}">${x.cell}</button> <span class="badge amber">available, zero traffic</span></div><div class="tiny">${date(x.start)}–${date(x.end)} UTC · ${x.intervals*5} minutes</div><div>Same time yesterday: <strong>${x.prior_gb} GB</strong> → today: <strong>${x.current_gb} GB</strong></div></div><button class="pill" data-cell="${x.cell}">See evidence</button></div>`).join('');
  $('#day-bars').innerHTML=day.map((v,i)=>`<div style="margin:16px 0"><div class="row" style="padding:0 0 5px"><strong>Day ${i+1}</strong><strong>${fmt(v)} GB</strong></div><div class="bar ${i?'light':''}"><i style="width:${100*v/Math.max(...day)}%"></i></div></div>`).join('')+`<p class="tiny">Day 2 carried ${fmt(day[0]-day[1])} GB less. This alone does not establish a cause.</p>`;
