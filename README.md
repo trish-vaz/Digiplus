@@ -63,4 +63,4 @@ The ingestion stage is single-reader and dominates this small workload; four wor
 
 ## Scope cuts
 
-The console is local and read-only. It shows availability for every cell and interval, incidents, and sleeping-cell evidence. There is no login, map geography, or live network connection; the supplied feed is replayed from CSV. The changed run updates the existing store and reanalyses stored readings, without rereading the original feed.
+The console is local and read-only. It shows availability for every cell and interval, incidents, and sleeping-cell evidence. Its review queue orders historical unplanned incidents by affected cell count and incident span, and it generates a copyable shift handover with site IDs, UTC times, and evidence. This order is not a live severity score or a measure of customer impact. There is no login, map geography, ticket integration, or live network connection; the supplied feed is replayed from CSV. The changed run updates the existing store and reanalyses stored readings, without rereading the original feed.
