@@ -45,7 +45,7 @@ def write_batch(db, batch):
 
 
 def analyze_chunk(args):
-    db_path, cell_ids, vendors, decom = args
+    db_path, cell_ids, vendors, decom, min_down = args
     db = sqlite3.connect(str(db_path))
     out = []
     for cell in cell_ids:
@@ -77,24 +77,49 @@ def analyze_chunk(args):
                 if s == b+1:
                     b = s
                 else:
-                    if b-a+1 >= 2: incidents.append([a,b+1])
+                    if b-a+1 >= min_down: incidents.append([a,b+1])
                     a = b = s
-            if b-a+1 >= 2: incidents.append([a,b+1])
+            if b-a+1 >= min_down: incidents.append([a,b+1])
         out.append(dict(cell=cell, traffic=traffic, day_traffic=day_traffic, prb_sum=prb_sum, prb_n=prb_n, incidents=incidents, series=series))
     db.close()
     return out
 
 
-def run(workers):
+def ingest_late(db_path):
+    if not db_path.exists():
+        raise SystemExit('Run the baseline pipeline first so the existing SQLite store can be updated.')
+    db = sqlite3.connect(str(db_path))
+    before = db.execute('SELECT COUNT(*) FROM readings').fetchone()[0]
+    batch = []
+    n = 0
+    with (ROOT/'data/kpi_late.csv').open(newline='') as f:
+        for r in csv.DictReader(f):
+            batch.append((r['cell_id'],slot(r['ts']),int(r['ingest_seq']),int(r['dl_bytes_total']),float(r['prb_util']) if r['prb_util'] else None,int(r['avail_sec']),int(r['rrc_conn'])))
+            n += 1
+            if len(batch) == 2000:
+                write_batch(db,batch)
+                batch.clear()
+        if batch: write_batch(db,batch)
+    after = db.execute('SELECT COUNT(*) FROM readings').fetchone()[0]
+    db.close()
+    return n, after-before, after
+
+
+def run(workers, change=False):
     db_path = ROOT / 'readings.sqlite3'
-    raw, clean, seconds = ingest(db_path)
+    if change:
+        late_rows, gap_fills, clean = ingest_late(db_path)
+        raw, seconds = None, None
+    else:
+        raw, clean, seconds = ingest(db_path)
+        late_rows, gap_fills = 0, 0
     cells = list(csv.DictReader((ROOT/'data/cells.csv').open()))
     vendors = {c['cell_id']:c['vendor'] for c in cells}
     decom = {c['cell_id']:c['decommissioned_at'] for c in cells}
     chunks = [[c['cell_id'] for i,c in enumerate(cells) if i % workers == w] for w in range(workers)]
     t = time.perf_counter()
     with ProcessPoolExecutor(max_workers=workers) as pool:
-        analyzed = [x for group in pool.map(analyze_chunk, [(db_path, chunk, vendors, decom) for chunk in chunks]) for x in group]
+        analyzed = [x for group in pool.map(analyze_chunk, [(db_path, chunk, vendors, decom, 3 if change else 2) for chunk in chunks]) for x in group]
     analyze_seconds = time.perf_counter()-t
     site_for = {c['cell_id']:c['site_id'] for c in cells}
     by_site = defaultdict(list)
@@ -145,14 +170,19 @@ def run(workers):
                'A4':round(sum(c['prb_sum'] for c in analyzed)/sum(c['prb_n'] for c in analyzed),2),
                'day_traffic_gb':[sum(c['day_traffic'][i] for c in analyzed)/1e9 for i in (0,1)],
                'A5':[x['cell'] for x in sleeping], 'sleeping':sleeping,
-               'raw_rows':raw,'duplicates':raw-clean,'ingest_seconds':round(seconds,3),'analysis_seconds':round(analyze_seconds,3),
-               'rows_per_second':round(raw/(seconds+analyze_seconds)),'workers':workers,'incidents':merged,'cells':analyzed}
-    (ROOT/'results.json').write_text(json.dumps(results))
+               'raw_rows':raw,'duplicates':raw-clean if raw is not None else None,'late_rows':late_rows,'gap_fills':gap_fills,
+               'ingest_seconds':round(seconds,3) if seconds is not None else None,'analysis_seconds':round(analyze_seconds,3),
+               'rows_per_second':round(raw/(seconds+analyze_seconds)) if raw is not None else None,
+               'workers':workers,'incidents':merged,'cells':analyzed}
+    if change:
+        results['A6'],results['A7'] = results['A2'],results['A3']
+    (ROOT/('results_after_change.json' if change else 'results.json')).write_text(json.dumps(results))
     print(json.dumps({k:v for k,v in results.items() if k not in ('incidents','cells')},indent=2))
 
 
 if __name__ == '__main__':
     p=argparse.ArgumentParser()
     p.add_argument('--workers',type=int,default=4)
+    p.add_argument('--change',action='store_true',help='Apply kpi_late.csv to the existing store and use the new three-interval incident rule')
     args=p.parse_args()
-    run(args.workers)
+    run(args.workers,args.change)

@@ -3,5 +3,6 @@ data/
 *.sqlite3-shm
 *.sqlite3-wal
 results.json
+results_after_change.json
 __pycache__/
 .DS_Store

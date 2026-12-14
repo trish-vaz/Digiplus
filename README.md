@@ -35,7 +35,20 @@ The dictionary states that BRAVO reports `prb_util` as a 0–1 ratio. The data s
 | A4 mean PRB, % | 42.00 |
 | A5 sleeping cells | MH4338-3, MH9745-1, MH2631-1, MH7457-1, MH4179-3 |
 
-A6 and A7 require the change request, which unlocks at 1:30 elapsed.
+## Change request
+
+The supplied `kpi_late.csv` has 90 additional arrival-order reports. Run this **after the baseline run**:
+
+```sh
+python3 pipeline.py --change --workers 4
+```
+
+This updates the existing SQLite store, using the highest `ingest_seq` for replacements. It does not reread `kpi_5min.csv`. Of the 90 late reports, 66 fill previously missing cell/interval slots. Analysis then uses the new rule of **three consecutive down intervals** for a cell incident. Results are written to `results_after_change.json`; the original `results.json` remains available. The console provides separate original and changed views.
+
+| Changed field | Value |
+| --- | ---: |
+| A6 total traffic after change, GB | 62765.78 |
+| A7 unplanned incidents after change | 21 |
 
 ## Throughput
 
@@ -50,4 +63,4 @@ The ingestion stage is single-reader and dominates this small workload; four wor
 
 ## Scope cuts
 
-The console is local and read-only. It shows availability for every cell and interval, incidents, and sleeping-cell evidence. There is no login, map geography, or live network connection; the supplied feed is replayed from CSV. The change-request logic will be added after the request unlocks.
+The console is local and read-only. It shows availability for every cell and interval, incidents, and sleeping-cell evidence. There is no login, map geography, or live network connection; the supplied feed is replayed from CSV. The changed run updates the existing store and reanalyses stored readings, without rereading the original feed.
